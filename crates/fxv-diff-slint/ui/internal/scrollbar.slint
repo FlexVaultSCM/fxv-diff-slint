@@ -26,22 +26,37 @@ export component CodeScrollbar {
         root.scroll-x = clamp(x, -root.range, 0px);
     }
 
-    Rectangle {
+    i-track := Rectangle {
+        // How far the thumb can move along the track.
+        property <length> travel: self.width - i-thumb.width;
+        // Where the view was when the drag began. A move is measured from the press, so it
+        // is added to this rather than to where the last move left the view, which would add
+        // the distance so far again on every move and speed the drag up as it went.
+        property <length> pressed-scroll-x;
+
         background: CodeStyle.gutter-background;
 
         i-drag := TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    parent.pressed-scroll-x = root.scroll-x;
+                }
+            }
             moved => {
-                if (self.pressed) {
-                    root.scroll-to(root.scroll-x - (self.mouse-x - self.pressed-x));
+                // Scaled so the thumb stays under the pointer: across the whole travel, the
+                // view moves across its whole range.
+                if (self.pressed && parent.travel > 0px) {
+                    root.scroll-to(parent.pressed-scroll-x
+                        - (self.mouse-x - self.pressed-x) * (root.range / parent.travel));
                 }
             }
         }
 
-        Rectangle {
+        i-thumb := Rectangle {
             // Both divisors are zero whenever the content fits, which would put a NaN into
             // the geometry. The bar is hidden then, but the bindings are still evaluated.
             x: root.range > 0px
-                ? (parent.width - self.width) * (-root.scroll-x / root.range)
+                ? parent.travel * (-root.scroll-x / root.range)
                 : 0px;
             width: root.scrollable-width > 0px
                 ? max(24px, parent.width * (root.visible-width / root.scrollable-width))
