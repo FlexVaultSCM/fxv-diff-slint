@@ -12,9 +12,11 @@
 //! advance, and that happens in the markup.
 
 pub mod model;
+pub mod piece;
 pub mod row;
 
 pub use model::RowModel;
+pub use piece::PIECE_COLUMNS;
 pub use row::{
     Channel, DisplayColumnExtent, DisplayedRow, GUTTER_COLUMNS, Gap, Highlight, RowClass,
 };

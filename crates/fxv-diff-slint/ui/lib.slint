@@ -14,6 +14,8 @@ import {
     CodeSelection,
     CodeLine,
     CodeGapExpandRequest,
+    CodePiece,
+    CodePieces,
 } from "internal/types.slint";
 
 // Both panes are importable on their own: `CodeView` shows monospace text with line numbers,
@@ -29,6 +31,7 @@ export { CodeView }
 export { DiffView, CodeStyle }
 export { CodeRow, CodeGapState, DiffRowClasses }
 export { CodeHighlight }
+export { CodePiece, CodePieces }
 // Vocabulary both panes speak, rather than anything about diffs.
 export { CodeLine, CodePosition, CodeSelection }
 export { CodeGapExpandRequest }

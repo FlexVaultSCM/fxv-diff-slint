@@ -104,25 +104,30 @@ fn content_moves_sideways_while_the_gutter_stays_put() {
 }
 
 #[test]
-fn a_row_is_drawn_across_the_whole_scrollable_width() {
-    // A row sized to the viewport runs out the moment the view scrolls sideways, leaving
-    // changed lines half tinted. It also must not be centred: a child wider than its parent is
-    // centred by default, which shifts every line left by half the overflow.
+fn a_row_body_covers_the_view_wherever_it_has_scrolled() {
+    // The body paints a changed line's tint. It is exactly as wide as the view and follows the
+    // scroll, because the software renderer panics on anything drawn past 32,767 pixels and a
+    // body as wide as a long line would be. Fixed to the view's left edge rather than left to
+    // the default, which would center it.
     let h = harness(20);
     settle();
-    let body = first_element(&h, "RowView::i-body");
 
-    assert!(
-        body.size().width >= h.get_scrollable_width(),
-        "row body {} is narrower than the scrollable width {}",
-        body.size().width,
-        h.get_scrollable_width()
-    );
-    assert_eq!(
-        body.absolute_position().x,
-        0.0,
-        "the row body must be anchored at the left edge, not centred"
-    );
+    for scroll in [0.0, -(h.get_scrollable_width() - h.get_visible_width())] {
+        h.set_scroll_x(scroll);
+        settle();
+        let body = first_element(&h, "RowView::i-body");
+
+        assert_eq!(
+            body.absolute_position().x,
+            0.0,
+            "the row body must start at the view's left edge, scrolled {scroll}"
+        );
+        assert_eq!(
+            body.size().width,
+            h.get_visible_width(),
+            "and be as wide as the view, scrolled {scroll}"
+        );
+    }
 }
 
 #[test]

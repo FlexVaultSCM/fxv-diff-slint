@@ -17,6 +17,7 @@ use slint::{Model, ModelRc, VecModel};
 use crate::diff::layout::GapState;
 use crate::span::Document;
 use crate::ui;
+use crate::view::piece::{Piece, pieces};
 use crate::view::row::{Channel, DisplayColumnExtent, DisplayedRow, Gap, Highlight};
 
 /// The rows a pane is showing, in both the form this crate reasons about and the form the
@@ -249,6 +250,7 @@ impl From<&DisplayedRow> for ui::CodeRow {
             // Zero means this row names no line. A row that does have one is 1-based.
             id_line: row.id.map_or(0, |(_, line)| line) as i32,
             columns: row.columns as i32,
+            pieces: to_slint_pieces(&pieces(&row.text)),
             gap: row.gap.as_ref().map(gap_of).unwrap_or_default(),
             highlights: ModelRc::default(),
             // An empty run is how a row says it is not selectable at all.
@@ -296,6 +298,34 @@ fn to_slint_highlights(highlights: &[Highlight]) -> ModelRc<ui::CodeHighlight> {
     ModelRc::from(Rc::new(VecModel::from(converted)))
 }
 
+/// Packs a long row's pieces into the form the widget binds to.
+///
+/// A row with none, which is nearly every row, costs nothing, as with highlights.
+///
+/// Every piece after the first starts with a left-to-right mark. Each piece is laid out as a
+/// paragraph of its own, which takes its direction from its first strong character, so a piece
+/// that happened to begin with right-to-left text would otherwise be ordered as a
+/// right-to-left paragraph while the rest of its line is not. The mark takes no column.
+fn to_slint_pieces(cut: &[Piece]) -> ModelRc<ui::CodePiece> {
+    if cut.is_empty() {
+        return ModelRc::default();
+    }
+    let converted: Vec<ui::CodePiece> = cut
+        .iter()
+        .enumerate()
+        .map(|(k, piece)| ui::CodePiece {
+            text: if k == 0 || piece.text.is_empty() {
+                piece.text.into()
+            } else {
+                format!("\u{200e}{}", piece.text).into()
+            },
+            column: piece.column as i32,
+            columns: piece.columns as i32,
+        })
+        .collect();
+    ModelRc::from(Rc::new(VecModel::from(converted)))
+}
+
 /// Packs a gap into the form the widget binds to.
 fn gap_of(gap: &Gap) -> ui::CodeGap {
     ui::CodeGap {
@@ -335,7 +365,8 @@ mod tests {
     use crate::diff::render::{DiffPane, render_diff};
     use crate::span::Document;
     use crate::test_fixtures::{file, shown};
-    use crate::text::RenderOptions;
+    use crate::text::{LineEnding, RenderOptions};
+    use crate::view::PIECE_COLUMNS;
     use crate::view::row::RowClass;
     use std::ops::Range;
 
@@ -631,6 +662,55 @@ mod tests {
 
         assert_eq!(converted.gap.note, row.gap.as_ref().unwrap().note);
         assert_eq!(converted.text, "", "a gap has no text of its own");
+    }
+
+    #[test]
+    fn a_row_that_fits_in_one_piece_hands_over_none() {
+        let row = DisplayedRow::line(
+            1,
+            Document::ONLY,
+            &"x".repeat(PIECE_COLUMNS as usize),
+            LineEnding::None,
+            &RenderOptions::default(),
+        );
+        assert_eq!(ui::CodeRow::from(&row).pieces.row_count(), 0);
+    }
+
+    #[test]
+    fn a_long_row_hands_over_its_pieces_with_their_columns() {
+        let text = format!("{}{}", "a".repeat(256), "b".repeat(300));
+        let row = DisplayedRow::line(
+            1,
+            Document::ONLY,
+            &text,
+            LineEnding::None,
+            &RenderOptions::default(),
+        );
+        let pieces = ui::CodeRow::from(&row).pieces;
+
+        let handed: Vec<(i32, i32)> = pieces.iter().map(|p| (p.column, p.columns)).collect();
+        assert_eq!(handed, [(0, 256), (256, 256), (512, 44)]);
+        assert_eq!(pieces.row_data(0).unwrap().text, "a".repeat(256));
+    }
+
+    #[test]
+    fn every_piece_after_the_first_starts_left_to_right() {
+        // The second piece begins with Hebrew. Laid out alone it would be ordered as a
+        // right-to-left paragraph, unlike the rest of its line, without the mark.
+        let text = format!("{}שלום{}", "a".repeat(256), "b".repeat(300));
+        let row = DisplayedRow::line(
+            1,
+            Document::ONLY,
+            &text,
+            LineEnding::None,
+            &RenderOptions::default(),
+        );
+        let pieces = ui::CodeRow::from(&row).pieces;
+
+        assert!(!pieces.row_data(0).unwrap().text.starts_with('\u{200e}'));
+        let second = pieces.row_data(1).unwrap();
+        assert!(second.text.starts_with("\u{200e}ש"));
+        assert_eq!(second.columns, 256, "the mark takes no column");
     }
 
     // == Highlights

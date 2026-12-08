@@ -61,7 +61,7 @@ pub use text::{
     source_index_at, split_lines, strip_terminator,
 };
 pub use view::{Channel, DisplayColumnExtent, Highlight};
-pub use view::{DisplayedRow, GUTTER_COLUMNS, Gap, RowClass, RowModel};
+pub use view::{DisplayedRow, GUTTER_COLUMNS, Gap, PIECE_COLUMNS, RowClass, RowModel};
 
 // Machine-generated, and it names everything through full paths. That is correct for
 // generated code and not something to lint.
@@ -75,6 +75,6 @@ pub mod ui {
 }
 
 pub use ui::{
-    CodeGapExpandRequest, CodeGapState, CodeLine, CodePosition, CodeRow, CodeSelection, CodeStyle,
-    DiffView,
+    CodeGapExpandRequest, CodeGapState, CodeLine, CodePiece, CodePosition, CodeRow, CodeSelection,
+    CodeStyle, DiffView,
 };

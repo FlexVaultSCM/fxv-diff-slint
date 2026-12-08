@@ -68,9 +68,22 @@ fn a_highlight_covering_the_line_ending_reaches_the_pane_edge() {
     assert_eq!(drawn[0].0, x, "starts at column 4");
     assert_eq!(
         drawn[0].0 + drawn[0].1,
-        h.get_scrollable_width(),
-        "and runs to the far edge of the scrollable width, not the visible one"
+        h.get_visible_width(),
+        "and runs to the right edge of the view"
     );
+
+    // Scrolled to the far end, it still reaches the edge. It is never drawn wider than the
+    // view, because nothing a row draws may be, but it must not run out partway either.
+    h.set_scroll_x(-(h.get_scrollable_width() - h.get_visible_width()));
+    settle();
+
+    let drawn = painted(&h);
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(
+        drawn[0].0, 0.0,
+        "its start is off to the left, so it starts at the view's"
+    );
+    assert_eq!(drawn[0].0 + drawn[0].1, h.get_visible_width());
 }
 
 #[test]

@@ -1,5 +1,5 @@
 import { CodeStyle } from "style.slint";
-import { CodeRow, CodeGapState, CodePosition, CodeGapExpandRequest } from "types.slint";
+import { CodeRow, CodeGapState, CodePosition, CodeGapExpandRequest, CodePieces } from "types.slint";
 import { GapButton } from "gap-button.slint";
 
 // One rendered row of any pane: a gutter carrying line numbers, then the line body.
@@ -10,8 +10,13 @@ import { GapButton } from "gap-button.slint";
 // The three children each do one job, and they cannot be folded together:
 //
 //   - the spacer declares how far the list can scroll sideways,
-//   - the body paints the row and holds its text,
-//   - the gutter holds the left edge while the body slides behind it.
+//   - the body paints the part of the row in view and holds its text,
+//   - the gutter holds the left edge while the body's content slides behind it.
+//
+// Nothing drawn is wider than the view. Slint's software renderer panics on anything drawn
+// wider than 32,767 physical pixels, and a line of a few thousand columns is wider than that,
+// so the body covers only what is on screen and a long line is drawn a piece at a time (see
+// `CodePiece`). Only the spacer is as wide as the longest line, and it draws nothing.
 export component RowView {
     in property <CodeRow> data;
     in property <length> advance;
@@ -62,6 +67,27 @@ export component RowView {
 
     out property <length> full-width: root.gutter-width + root.content-width;
 
+    // Where the visible left edge falls in the row, measured from the row's own left edge.
+    // The body sits here, so a position in the row is drawn at itself minus this.
+    property <length> view-left: -root.scroll-x;
+    // Where the text starts in the row.
+    property <length> text-x: root.show-line-numbers ? root.gutter-width : 0px;
+
+    // The pieces of the text to draw. A row with no pieces fits in one, and draws its whole
+    // text as that one. Otherwise the pieces from one before the first in view to one past the
+    // last: the one before can reach into view by a wide character at its end.
+    property <bool> whole: root.data.pieces.length == 0;
+    property <length> piece-width: CodePieces.columns * root.advance;
+    property <int> first-piece: root.whole || root.piece-width <= 0px
+        ? 0
+        : clamp(floor((root.view-left - root.text-x) / root.piece-width) - 1,
+            0, root.data.pieces.length - 1);
+    property <int> piece-count: root.data.full-width ? 0
+        : root.whole ? 1
+        : root.piece-width <= 0px ? 0
+        : min(root.data.pieces.length - root.first-piece,
+            ceil(root.visible-width / root.piece-width) + 2);
+
     // Declares how far the list can scroll sideways, and does nothing else.
     //
     // A ListView takes its scrollable width from the largest minimum width among its rows, so
@@ -74,14 +100,11 @@ export component RowView {
     }
 
     i-body := Rectangle {
-        // Anchored, because a child wider than its parent is centred by default, which shifts
-        // the whole line left by half the overflow and pushes short ones off the edge.
-        x: 0;
-        // Sized to the whole scrollable width rather than the row's own, which the list sets
-        // to the visible width. A background only as wide as the viewport runs out the moment
-        // the view scrolls sideways, leaving changed lines half-tinted. The visible width is
-        // the floor so a file of only short lines still paints across the pane.
-        width: max(root.visible-width, root.full-width);
+        // At the visible left edge, wherever the view has scrolled to, and exactly as wide as
+        // the view, so a changed line is tinted all the way across whatever part of it is on
+        // screen. Placed explicitly: a child is centered by default.
+        x: root.view-left;
+        width: root.visible-width;
 
         // A class with no entry draws nothing of its own, which is the same choice the
         // highlight channels make: an unstyled class in some arbitrary colour would read as
@@ -97,11 +120,10 @@ export component RowView {
 
             // The column a position falls on, rounded to the nearest boundary between
             // characters rather than truncated, so the near edge of a glyph selects before it
-            // and the far edge after it. Body coordinates already start at the content origin,
-            // so the horizontal scroll needs no undoing here.
+            // and the far edge after it. The body starts at the visible edge, so the scroll is
+            // added back to put the position in the row.
             function column-at(x: length) -> int {
-                max(0, round((x - (root.show-line-numbers ? root.gutter-width : 0px))
-                    / root.advance));
+                max(0, round((x + root.view-left - root.text-x) / root.advance))
             }
 
             // A drag that leaves this row keeps reporting to it, because a TouchArea holds the
@@ -151,10 +173,15 @@ export component RowView {
             property <bool> takes-ending: root.index != root.sel-end.row;
             property <int> to: self.takes-ending ? root.data.columns : root.sel-end.column;
 
-            x: (root.show-line-numbers ? root.gutter-width : 0px) + self.from * root.advance;
-            y: 0;
-            width: max(0px, (self.to - self.from) * root.advance)
+            // Where it starts and ends in the body, before being cut to the view. A selection
+            // can cover a whole long line, and must not be drawn as wide as one.
+            property <length> start: root.text-x + self.from * root.advance - root.view-left;
+            property <length> end: self.start + max(0px, (self.to - self.from) * root.advance)
                 + (self.takes-ending ? root.advance : 0px);
+
+            x: max(0px, self.start);
+            y: 0;
+            width: max(0px, min(parent.width, self.end) - self.x);
             height: parent.height;
             background: CodeStyle.selection-background;
         }
@@ -162,28 +189,52 @@ export component RowView {
         // Ranges painted behind the text: what is selected, and whatever the host is
         // pointing at. Column to x is a multiplication because the grid is monospace and
         // nothing wraps, so this needs no text layout query. The same arithmetic serves any
-        // range, whatever put it there.
+        // range, whatever put it there. Cut to the view, like the selection.
         for highlight in root.data.highlights: i-highlight := Rectangle {
-            x: (root.show-line-numbers ? root.gutter-width : 0px) + highlight.start * root.advance;
+            property <length> start: root.text-x + highlight.start * root.advance
+                - root.view-left;
+            // A span covering the line ending runs to the body's right edge, which is the
+            // view's, so it reaches the edge wherever the view has scrolled to.
+            property <length> end: highlight.to-end
+                ? parent.width
+                : self.start + (highlight.end - highlight.start) * root.advance;
+
+            x: max(0px, self.start);
             y: 0;
-            // A span covering the line ending runs to the body's own edge, which is the whole
-            // scrollable width rather than the visible one, so it keeps reaching the edge when
-            // the view is scrolled sideways.
-            width: highlight.to-end
-                ? parent.width - self.x
-                : (highlight.end - highlight.start) * root.advance;
+            width: max(0px, min(parent.width, self.end) - self.x);
             height: parent.height;
             background: CodeStyle.channel-backgrounds[highlight.channel];
         }
 
-        i-content := Text {
-            // Content sits to the right of the gutter and scrolls with the list. A header
-            // describes the file rather than sitting in it, so it is pinned against the
-            // visible left edge instead.
-            x: root.data.full-width
-                ? -root.scroll-x + CodeStyle.gutter-padding
-                : (root.show-line-numbers ? root.gutter-width : 0px);
+        // The text, a piece at a time, to the right of the gutter, scrolling with the list.
+        // Each piece is placed at its own column, and the letter spacing holds every glyph to
+        // the grid, so the pieces join with no seam.
+        for k in root.piece-count: i-content := Text {
+            property <int> piece: root.first-piece + k;
+            property <int> column: root.whole ? 0 : root.data.pieces[self.piece].column;
+
+            x: root.text-x + self.column * root.advance - root.view-left;
             y: 0;
+            // Its own width rather than the body's. A Text is as wide as its parent unless
+            // told otherwise, and one starting left of the view would then stop short of its
+            // right edge.
+            width: self.preferred-width;
+            height: parent.height;
+            text: root.whole ? root.data.text : root.data.pieces[self.piece].text;
+            font-family: CodeStyle.font-family;
+            font-size: CodeStyle.font-size;
+            letter-spacing: root.letter-spacing;
+            color: CodeStyle.text-color;
+            vertical-alignment: center;
+        }
+
+        // A header describes the file rather than sitting in it, so it stays at the visible
+        // left edge, across the gutter, instead of scrolling. It is a file's name or a short
+        // note, never long enough to need pieces.
+        if root.data.full-width: i-header := Text {
+            x: CodeStyle.gutter-padding;
+            y: 0;
+            width: max(0px, parent.width - CodeStyle.gutter-padding);
             height: parent.height;
             text: root.data.text;
             font-family: CodeStyle.font-family;

@@ -18,7 +18,9 @@ workspace = true
 
 [dependencies]
 fxv-diff-slint = { path = "../../crates/fxv-diff-slint" }
-slint = { workspace = true }
+# The software renderer, for the one test that has to draw: it panics on anything wider than
+# 32,767 pixels, which is what a long line used to be, and the testing backend draws nothing.
+slint = { workspace = true, features = ["renderer-software"] }
 # A dependency rather than a dev-dependency because the shared harness helpers in src/ use it,
 # and dev-dependencies do not reach there. Pinned exactly: it tracks Slint's internal API and
 # does not follow semver.
