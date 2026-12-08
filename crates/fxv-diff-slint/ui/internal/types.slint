@@ -83,6 +83,26 @@ export struct CodeGap {
     busy-count: int,
 }
 
+// A stretch of a long row's text, drawn on its own.
+//
+// Slint's software renderer panics on anything drawn wider than 32,767 physical pixels, so a
+// row whose text would cross that is never drawn as one item. Piece k starts at the first
+// character cluster at or after column k * CodePieces.columns, which is how a pane finds the
+// pieces in view by division. Built by the crate; a row that fits in one piece has none.
+export struct CodePiece {
+    text: string,
+    // The display column the piece starts at.
+    column: int,
+    // How many display columns its text occupies.
+    columns: int,
+}
+
+// How many display columns a piece spans. Mirrors `PIECE_COLUMNS` in Rust, and a test asserts
+// the two agree.
+export global CodePieces {
+    out property <int> columns: 256;
+}
+
 // One rendered row. The view is driven entirely by a flat list of these, so the inline and
 // side-by-side layouts differ only in how the list was built, not in how it is drawn.
 export struct CodeRow {
@@ -114,6 +134,9 @@ export struct CodeRow {
     // been expanded and a wide character takes two. This is where the text ends, which is
     // where a selection on this row stops.
     columns: int,
+    // The text cut into pieces when it is too long to draw as one item, in order. Empty when
+    // it fits in one, which is nearly every row: the pane then draws `text` itself.
+    pieces: [CodePiece],
     // What this row stands for when it stands for content rather than showing it. A hidden
     // count of zero means it is an ordinary line and none of the rest applies.
     gap: CodeGap,

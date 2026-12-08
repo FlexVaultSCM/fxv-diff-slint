@@ -27,7 +27,7 @@ mod ui {
     slint::include_modules!();
 }
 
-pub use ui::{CodeHarness, Harness, PairedHarness};
+pub use ui::{CodeHarness, Harness, PairedHarness, ScrollbarHarness};
 
 /// Columns the generated rows occupy. Wide enough that the content overflows the harness
 /// window, so there is something to scroll sideways.
@@ -47,6 +47,14 @@ fn backend() {
             i_slint_backend_testing::init_no_event_loop();
         }
     });
+}
+
+/// The shared horizontal scrollbar alone, 400 px wide, over 100,000 px of content.
+pub fn scrollbar_harness() -> ScrollbarHarness {
+    backend();
+    let harness = ScrollbarHarness::new().expect("creating the scrollbar harness window");
+    settle();
+    harness
 }
 
 /// A harness with `count` plain context rows.

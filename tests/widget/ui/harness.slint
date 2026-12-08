@@ -1,5 +1,6 @@
 import {
-    CodeView, DiffView, CodeRow, DiffRowClasses, CodePosition, CodeStyle,
+    CodeView, DiffView, CodeRow, DiffRowClasses, CodePosition, CodeStyle, CodePieces,
+    CodeScrollbar,
 } from "@FxvDiff";
 
 // Windows of a known size around the view, so tests can reason about the viewport.
@@ -30,6 +31,9 @@ export component Harness inherits Window {
     // would draw every highlight transparent rather than failing.
     out property <int> styled-channels: CodeStyle.channel-backgrounds.length;
     out property <int> styled-classes: CodeStyle.class-backgrounds.length;
+    // How many columns the pane takes a piece of a long line to span, to compare with the
+    // number the crate cuts them at.
+    out property <int> piece-columns: CodePieces.columns;
     out property <[int]> class-numbers: [
         DiffRowClasses.context,
         DiffRowClasses.added,
@@ -155,5 +159,21 @@ export component CodeHarness inherits Window {
         longest-line-columns: root.longest-line-columns;
         gutter-columns: 1;
         selectable: root.selectable;
+    }
+}
+
+// The shared horizontal scrollbar on its own, across the whole window, for dragging its thumb.
+export component ScrollbarHarness inherits Window {
+    in property <length> scrollable-width: 100000px;
+    in property <length> visible-width: 400px;
+    in-out property <length> scroll-x <=> i-bar.scroll-x;
+
+    width: 400px;
+    height: 10px;
+
+    i-bar := CodeScrollbar {
+        width: root.width;
+        scrollable-width: root.scrollable-width;
+        visible-width: root.visible-width;
     }
 }
